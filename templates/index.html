@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% block title %}استكشف{% endblock %}
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="/tournaments">الرئيسية</a> <span class="sep">/</span> <span>استكشف</span></div>
+{% endblock %}
+{% block content %}
+<div class="explore-layout">
+  <div class="explore-main">
+    <h1 class="explore-title">استكشف البطولات</h1>
+    <div class="filter-bar">
+      <button class="filter-btn active" data-f="all" onclick="setFilter('all',this)">كل</button>
+      <button class="filter-btn" data-f="open" onclick="setFilter('open',this)">المفتوحة</button>
+      <button class="filter-btn" data-f="running" onclick="setFilter('running',this)">الجارية</button>
+      <button class="filter-btn" data-f="finished" onclick="setFilter('finished',this)">منتهية</button>
+    </div>
+    <div id="loading" style="padding:40px 0;">
+      <div class="spinner"></div>
+    </div>
+    <div id="grid" class="tournament-grid" style="display:none;"></div>
+    <div id="empty" class="empty-state" style="display:none;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 9a6 6 0 0 0 12 0V3a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1z"/></svg>
+      <p>لا توجد بطولات</p>
+    </div>
+  </div>
+  <div class="explore-side">
+    <div class="lb-panel">
+      <div class="lb-panel-header">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15.477 12.89 1.515 8.526a.5.5 0 0 1-.81.47l-3.58-2.687a1 1 0 0 0-1.197 0l-3.586 2.686a.5.5 0 0 1-.81-.469l1.514-8.526"/><circle cx="12" cy="8" r="6"/></svg>
+        المتصدرون
+      </div>
+      <div class="lb-panel-list" id="lbList"></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+setActiveNav('nav-home');
+let allData = [];
+let curFilter = 'all';
+const statusMap = { open: 'مفتوحة', running: 'جارية', finished: 'منتهية', locked: 'مغلقة' };
+
+function render(list) {
+  const grid = document.getElementById('grid');
+  const empty = document.getElementById('empty');
+  if (list.length === 0) {
+    grid.style.display = 'none'; empty.style.display = 'flex';
+    return;
+  }
+  grid.style.display = 'grid'; empty.style.display = 'none';
+  grid.innerHTML = list.map(t => {
+    const prize = formatPrize(t.prize);
+    const s = t.status;
+    const statusCls = s === 'open' ? 'status-open' : s === 'running' ? 'status-running' : 'status-finished';
+    const joinHtml = s === 'open' ? '<button class="tcard-join-btn" onclick="event.stopPropagation();event.preventDefault();joinTournament('+t.id+',this)">انضم الآن</button>' : '';
+    return `<a href="/tournaments/${t.id}" class="tcard ${statusCls}">
+      <span class="badge badge-${s} tcard-status-tag">${statusMap[s] || s}</span>
+      <div class="tcard-body">
+        <div class="tcard-game-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 9a6 6 0 0 0 12 0V3a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1z"/></svg>
+        </div>
+        <div class="tcard-game-name">${t.game || ''}</div>
+        <div class="tcard-title">${t.title}${t.code ? ' <span style="font-family:monospace;font-size:10px;color:var(--text4);background:var(--glass-bg);padding:0 5px;border-radius:3px;">#'+t.code+'</span>' : ''}</div>
+        <div class="tcard-meta">
+          <div class="tcard-meta-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>${prize}</div>
+          <div class="tcard-meta-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>${t.team_size||1}×${t.max_teams}</div>
+        </div>
+        <div class="tcard-actions">${joinHtml}</div>
+      </div>
+    </a>`;
+  }).join('');
+  reinitReveal();
+}
+
+function setFilter(f, btn) {
+  curFilter = f;
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  applyFilter();
+}
+
+function applyFilter() {
+  let list = allData;
+  if (curFilter !== 'all') list = list.filter(t => t.status === curFilter);
+  render(list);
+}
+
+async function loadLB() {
+  try {
+    var res = await API.leaderboard.list();
+    var entries = res.data || [];
+    var el = document.getElementById('lbList');
+    if (!el) return;
+    if (entries.length === 0) { el.innerHTML = '<div style="padding:14px;text-align:center;color:var(--text4);font-size:11px;">لا يوجد متصدرون بعد</div>'; return; }
+    el.innerHTML = entries.slice(0,5).map(function(e,i){
+      var rc = e.rank <= 3 ? 'lb-rank-' + e.rank : '';
+      return '<div class="lb-p-row"><span class="lb-p-rank ' + rc + '">' + e.rank + '</span><span class="lb-p-name">' + e.name + '</span></div>';
+    }).join('');
+  } catch {}
+}
+
+async function load() {
+  try {
+    var res = await API.tournaments.list();
+    allData = res.data || [];
+    document.getElementById('loading').style.display = 'none';
+    render(allData);
+  } catch {
+    document.getElementById('loading').innerHTML = '<p class="empty-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="32" height="32"><circle cx="12" cy="12" r="10"/><path d="M15 9l-6 6"/><path d="M9 9l6 6"/></svg>خطأ في التحميل</p>';
+  }
+  loadLB();
+}
+
+async function joinTournament(id, btn) {
+  btn.disabled = true;
+  btn.textContent = '...';
+  try {
+    await API.tournaments.join(id);
+    btn.textContent = '✓';
+    btn.classList.add('joined');
+  } catch (e) {
+    btn.textContent = e.message || 'خطأ';
+    setTimeout(() => { btn.textContent = 'انضم الآن'; btn.disabled = false; }, 2000);
+  }
+}
+
+var _searchEl = document.getElementById('tbSearchInput');
+_searchEl.addEventListener('input', function() {
+  const q = this.value.trim();
+  if (!q) { applyFilter(); return; }
+  clearTimeout(window._searchTimer);
+  window._searchTimer = setTimeout(async () => {
+    saveSearch(q);
+    try {
+      const res = await API.search(q);
+      let list = (res.data || []);
+      if (curFilter !== 'all') list = list.filter(t => t.status === curFilter);
+      render(list);
+    } catch {}
+  }, 250);
+});
+_searchEl.addEventListener('keydown', function(e) {
+  if (e.key === 'Enter' && this.value.trim()) saveSearch(this.value.trim());
+});
+
+load();
+</script>
+{% endblock %}

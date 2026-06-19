@@ -1,0 +1,8 @@
+flask>=3.0
+flask-socketio>=5.0
+flask-cors>=4.0
+bcrypt>=4.0
+authlib>=1.0
+requests>=2.31
+eventlet>=0.30
+gunicorn>=20.0

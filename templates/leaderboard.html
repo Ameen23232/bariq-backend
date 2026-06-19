@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}المتصدرون{% endblock %}
+{% block header %}المتصدرون{% endblock %}
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="/tournaments">الرئيسية</a> <span class="sep">/</span> <span>المتصدرون</span></div>
+{% endblock %}
+{% block content %}
+<div id="loading"><div class="spinner"></div></div>
+<div id="list" style="display:none;"></div>
+<div id="empty" class="empty-state" style="display:none;">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="40" height="40"><path d="m15.477 12.89 1.515 8.526a.5.5 0 0 1-.81.47l-3.58-2.687a1 1 0 0 0-1.197 0l-3.586 2.686a.5.5 0 0 1-.81-.469l1.514-8.526"/><circle cx="12" cy="8" r="6"/></svg>
+  <p>لا يوجد متصدرون بعد</p>
+</div>
+<div id="pagination" style="display:none;margin-top:16px;" class="pagination"></div>
+{% endblock %}
+{% block scripts %}
+<script>
+setActiveNav('nav-leaderboard');
+var curPage = 1;
+async function load(page) {
+  page = page || 1;
+  curPage = page;
+  try {
+    var res = await API.get('/api/leaderboard?page=' + page + '&per_page=20');
+    var entries = res.data || [];
+    document.getElementById('loading').style.display = 'none';
+    if (entries.length === 0) { document.getElementById('empty').style.display = 'flex'; document.getElementById('list').style.display = 'none'; document.getElementById('pagination').style.display = 'none'; return; }
+    document.getElementById('empty').style.display = 'none';
+    document.getElementById('list').style.display = 'block';
+    document.getElementById('list').innerHTML = entries.map(function(e,i){
+      var rc = e.rank <= 3 ? 'lb-rank-' + e.rank : '';
+      return '<div class="lb-row"><span class="lb-rank ' + rc + '">' + e.rank + '</span><span class="lb-name">' + e.name + '</span><span class="lb-wins">' + e.wins + ' فوز</span><span class="lb-tournament">' + (e.tournament || '') + '</span></div>';
+    }).join('');
+    var pg = document.getElementById('pagination');
+    pg.style.display = 'flex';
+    var html = '';
+    if (res.page > 1) html += '<button class="btn btn-ghost btn-sm" onclick="load('+(res.page-1)+')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="m15 18-6-6 6-6"/></svg> السابق</button>';
+    html += '<span style="font-size:12px;color:var(--text3);padding:0 12px;">صفحة ' + res.page + ' من ' + res.pages + '</span>';
+    if (res.page < res.pages) html += '<button class="btn btn-ghost btn-sm" onclick="load('+(res.page+1)+')">التالي <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="m9 18 6-6-6-6"/></svg></button>';
+    pg.innerHTML = html;
+    reinitReveal();
+  } catch { document.getElementById('loading').innerHTML = '<div class="empty-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="32" height="32"><circle cx="12" cy="12" r="10"/><path d="M15 9l-6 6"/><path d="M9 9l6 6"/></svg><p>خطأ في التحميل</p></div>'; }
+}
+load(1);
+</script>
+{% endblock %}

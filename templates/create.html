@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}إنشاء بطولة{% endblock %}
+{% block header %}إنشاء بطولة جديدة{% endblock %}
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="/tournaments">الرئيسية</a> <span class="sep">/</span> <span>إنشاء بطولة</span></div>
+{% endblock %}
+{% block content %}
+<div class="card" style="max-width:600px;">
+  <form id="cf" onsubmit="return handleForm(event)" style="display:flex;flex-direction:column;gap:16px;">
+    <div class="form-group">
+      <label class="form-label">عنوان البطولة</label>
+      <input type="text" class="form-input" id="title" required placeholder="بطولة الأبطال 2026">
+    </div>
+    <div class="form-group">
+      <label class="form-label">اللعبة</label>
+      <input type="text" class="form-input" id="game" required placeholder="PUBG, Valorant, ..." list="gameList" autocomplete="off">
+      <datalist id="gameList"></datalist>
+    </div>
+    <div class="form-group">
+      <label class="form-label">الوصف</label>
+      <textarea class="form-textarea" id="desc" placeholder="وصف البطولة..."></textarea>
+    </div>
+    <div class="grid grid-2">
+      <div class="form-group">
+        <label class="form-label">النوع</label>
+        <select class="form-select" id="format">
+          <option value="single">إقصاء فردي</option>
+          <option value="double">إقصاء مزدوج</option>
+          <option value="round_robin">دوري</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">الحد الأقصى للفرق</label>
+        <input type="number" class="form-input" id="max_teams" value="16" min="2" max="128">
+      </div>
+    </div>
+    <div class="grid grid-2">
+      <div class="form-group">
+        <label class="form-label">عدد اللاعبين لكل فريق</label>
+        <input type="number" class="form-input" id="team_size" value="5" min="1" max="50">
+      </div>
+      <div class="form-group">
+        <label class="form-label">الجائزة (المبلغ + العملة)</label>
+        <input type="text" class="form-input" id="prize" value="0 $" placeholder="1000 $">
+      </div>
+    </div>
+    <div class="grid grid-2">
+      <div class="form-group">
+        <label class="form-label">تاريخ البداية</label>
+        <input type="date" class="form-input" id="start_date">
+      </div>
+      <div class="form-group">
+        <label class="form-label">ساعة البداية</label>
+        <input type="time" class="form-input" id="start_time">
+      </div>
+    </div>
+    <div class="grid grid-2">
+      <div class="form-group">
+        <label class="form-label">تاريخ النهاية</label>
+        <input type="date" class="form-input" id="end_date">
+      </div>
+      <div class="form-group">
+        <label class="form-label">ساعة النهاية</label>
+        <input type="time" class="form-input" id="end_time">
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">آخر موعد للتسجيل</label>
+      <input type="date" class="form-input" id="register_before">
+    </div>
+    <button type="submit" class="btn btn-gold btn-full btn-lg" id="sb">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="16" height="16"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      إنشاء البطولة
+    </button>
+  </form>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+setActiveNav('nav-create');
+async function loadGames() {
+  try {
+    var res = await API.games();
+    var list = document.getElementById('gameList');
+    (res.data || []).forEach(function(g){ var o=document.createElement('option'); o.value=g; list.appendChild(o); });
+  } catch {}
+}
+loadGames();
+async function handleForm(e) {
+  e.preventDefault();
+  const btn = document.getElementById('sb');
+  btn.disabled = true; btn.innerHTML = '<span class="spinner spinner-sm" style="margin:0;"></span> جاري الإنشاء...';
+  try {
+    const res = await API.tournaments.create({
+      title: document.getElementById('title').value,
+      game: document.getElementById('game').value,
+      description: document.getElementById('desc').value,
+      format: document.getElementById('format').value,
+      max_teams: parseInt(document.getElementById('max_teams').value),
+      team_size: parseInt(document.getElementById('team_size').value),
+      prize: document.getElementById('prize').value || '0 $',
+      start_date: document.getElementById('start_date').value || null,
+      start_time: document.getElementById('start_time').value || null,
+      end_date: document.getElementById('end_date').value || null,
+      end_time: document.getElementById('end_time').value || null,
+      register_before: document.getElementById('register_before').value || null,
+    });
+    window.location.href = '/tournaments/' + res.id;
+  } catch (e) { showError(e.message); btn.disabled = false; btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="16" height="16"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> إنشاء البطولة'; }
+  return false;
+}
+</script>
+{% endblock %}
