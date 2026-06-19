@@ -1,0 +1,273 @@
+{% extends "base.html" %}
+{% block title %}تفاصيل البطولة{% endblock %}
+{% block header %}تفاصيل البطولة{% endblock %}
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="/tournaments">الرئيسية</a> <span class="sep">/</span> <a href="/tournaments">البطولات</a> <span class="sep">/</span> <span id="bcTitle">تفاصيل</span></div>
+{% endblock %}
+{% block content %}
+<div id="loading"><div class="spinner"></div></div>
+<div id="content" style="display:none;"></div>
+{% endblock %}
+{% block scripts %}
+<script>
+setActiveNav('nav-home');
+const tid = {{ tid }};
+const statusMap = { open: 'مفتوحة', running: 'جارية', finished: 'منتهية', locked: 'مغلقة' };
+
+async function load() {
+  try {
+    const [tRes, pRes, qRes] = await Promise.all([
+      API.tournaments.get(tid),
+      API.tournaments.participants(tid),
+      API.tournaments.questions(tid)
+    ]);
+    const t = tRes.data;
+    const parts = pRes.data || [];
+    const questions = qRes.data || [];
+    window._tCode = t.code || '';
+    document.getElementById('loading').style.display = 'none';
+    document.getElementById('content').style.display = 'block';
+    const prize = formatPrize(t.prize);
+    const canEdit = currentUser && (currentUser.id === t.owner_id || currentUser.role === 'admin');
+    const hasBracket = t.status === 'running' || t.status === 'finished';
+    var bcEl=document.getElementById('bcTitle'); if(bcEl) bcEl.textContent=t.title;
+    var joined = currentUser && parts.some(function(p){ return p.owner_id === currentUser.id; });
+    document.getElementById('content').innerHTML = `
+      <a href="/tournaments" class="back-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg> العودة</a>
+      <div style="display:flex;align-items:start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:24px;">
+        <div>
+          <h1 style="font-size:22px;font-weight:800;margin-bottom:2px;">${t.title}</h1>
+          <p style="color:var(--text3);font-size:13px;">${t.game || ''} ${t.code ? '<span style="display:inline-flex;align-items:center;gap:4px;background:var(--glass-bg);padding:1px 8px;border-radius:4px;font-family:monospace;font-size:12px;margin-right:6px;cursor:pointer;" onclick="copyCode()" title="انسخ الكود">#' + t.code + ' <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="10" height="10"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></span>' : ''}</p>
+        </div>
+        <span class="badge badge-${t.status}">${statusMap[t.status] || t.status}</span>
+      </div>
+      <div class="grid grid-4" style="margin-bottom:24px;">
+        <div class="card"><div class="card-header"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>الجائزة</div><div class="stat-value" style="color:var(--gold);">${prize}</div></div>
+        <div class="card"><div class="card-header"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>الفرق</div><div class="stat-value" style="color:var(--purple);">${parts.length}/${t.max_teams}</div></div>
+        <div class="card"><div class="card-header"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>البداية</div><div class="stat-value" style="font-size:16px;color:var(--text);">${formatDate(t.start_date)} ${t.start_time || ''}</div></div>
+        <div class="card"><div class="card-header"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>النهاية</div><div class="stat-value" style="font-size:16px;color:var(--text);">${formatDate(t.end_date)} ${t.end_time || ''}</div></div>
+      </div>
+      ${t.description ? `<div class="card card-glow" style="margin-bottom:24px;"><div class="card-header"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>الوصف</div><p style="font-size:14px;color:var(--text2);line-height:1.7;">${t.description}</p></div>` : ''}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        ${t.status === 'open' && currentUser && !joined ? `<button class="btn btn-gold btn-lg" id="joinBtn" onclick="join()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="16" height="16"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>انضم الآن</button>` : ''}
+        ${t.status === 'open' && canEdit ? `<button class="btn btn-purple btn-lg" onclick="generate()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/></svg>بدء البطولة</button>` : ''}
+        ${t.status === 'running' || t.status === 'finished' ? `<a href="/tournaments/${tid}/bracket" class="btn btn-purple btn-lg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/></svg>شجرة البطولة</a>` : ''}
+        ${canEdit && (t.status === 'running' || t.status === 'finished') ? `<button class="btn btn-ghost btn-lg" onclick="clearBracket()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>إعادة فتح</button>` : ''}
+        ${currentUser ? `<a href="/chat/${tid}" class="btn btn-ghost btn-lg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>دردشة البطولة</a>` : ''}
+      </div>` +
+      (parts.length > 0 ? `
+<div class="card" style="margin-top:20px;">
+  <div class="card-header">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+    المشاركون
+    <span class="badge badge-ready" style="margin-right:auto;font-size:10px;">${parts.length}</span>
+  </div>
+  <div style="display:flex;flex-direction:column;">
+    ${parts.map(function(pp){
+      var ppInitial = (pp.name || '?').charAt(0).toUpperCase();
+      var ppCanMsg = currentUser && pp.owner_id && pp.owner_id !== currentUser.id;
+      return '<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--glass-border);font-size:13px;">' +
+        '<div style="width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,var(--red),var(--blue));display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:#fff;flex-shrink:0;">' + ppInitial + '</div>' +
+        '<span style="flex:1;font-weight:600;">' + (pp.name || '—') + '</span>' +
+        (canEdit && pp.owner_id !== currentUser.id ? `<button class="btn-icon-sm" style="color:var(--red);" onclick="banUser(${pp.owner_id})" title="حظر"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg></button>` : '') +
+        (ppCanMsg ? '<a href="/chat/' + tid + '" class="btn btn-ghost btn-sm" style="text-decoration:none;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="12" height="12"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> راسل</a>' : '') +
+        '</div>';
+    }).join('')}
+  </div>
+</div>` : '') +
+    (canEdit ? `
+<div class="card" style="margin-top:20px;">
+  <div class="card-header">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
+    شروط التسجيل
+    <span class="badge badge-ready" style="margin-right:auto;font-size:10px;" id="qCount">${questions.length}</span>
+  </div>
+  <div id="questionsArea" style="padding:8px 0;">
+    <div style="display:flex;gap:8px;margin-bottom:8px;">
+      <input type="text" id="newQInput" class="form-input" style="flex:1;" placeholder="أدخل شرطاً جديداً...">
+      <button class="btn btn-sm btn-purple" onclick="addQuestion()">إضافة</button>
+    </div>
+    <div id="questionsList">
+      ${questions.length === 0 ? '<div style="color:var(--text4);font-size:12px;padding:8px 0;">لا توجد شروط بعد</div>' :
+        questions.map(function(q){ return '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--glass-border);font-size:13px;"><span style="flex:1;">' + q.question + '</span><button class="btn-icon-sm" onclick="deleteQuestion(' + q.id + ')" title="حذف"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="12" height="12"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg></button></div>'; }).join('')
+      }
+    </div>
+  </div>
+</div>
+<div class="card" style="margin-top:20px;">
+  <div class="card-header">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+    طلبات الانضمام
+  </div>
+  <div id="applicationsArea"><div class="spinner" style="margin:12px auto;"></div></div>
+</div>
+<div class="card" style="margin-top:20px;">
+  <div class="card-header">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+    المحظورون
+  </div>
+  <div id="bansArea"><div class="spinner" style="margin:12px auto;"></div></div>
+</div>` : '');
+    reinitReveal();
+    if (canEdit) { loadApplications(); loadBans(); }
+  } catch {
+    document.getElementById('loading').innerHTML = '<div class="empty-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="36" height="36"><circle cx="12" cy="12" r="10"/><path d="M15 9l-6 6"/><path d="M9 9l6 6"/></svg><p>البطولة غير موجودة</p></div>';
+  }
+}
+
+async function join() {
+  var qs = await API.tournaments.questions(tid);
+  var questions = qs.data || [];
+  if (questions.length > 0) {
+    // Build a modal with inputs for each question
+    var html = '<div style="padding:8px 0;"><h3 style="margin-bottom:16px;">شروط الانضمام</h3><p style="color:var(--text3);font-size:13px;margin-bottom:16px;">يرجى الإجابة على الأسئلة التالية لإرسال طلب الانضمام</p>';
+    questions.forEach(function(q, idx){
+      html += '<div style="margin-bottom:12px;"><label style="display:block;font-size:13px;font-weight:700;margin-bottom:4px;color:var(--text2);">' + q.question + '</label><input type="text" id="joinAns_' + q.id + '" class="form-input" placeholder="إجابتك..." style="width:100%;"></div>';
+    });
+    html += '<div style="display:flex;gap:8px;margin-top:16px;"><button class="btn btn-gold" onclick="submitApplication()" style="flex:1;">إرسال الطلب</button><button class="btn btn-ghost" onclick="closeJoinModal()">إلغاء</button></div></div>';
+    // Show modal overlay
+    var overlay = document.createElement('div');
+    overlay.id = 'joinModalOverlay';
+    overlay.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.7);z-index:9999;display:flex;align-items:center;justify-content:center;';
+    overlay.innerHTML = '<div class="card" style="max-width:480px;width:90%;padding:24px;">' + html + '</div>';
+    document.body.appendChild(overlay);
+  } else {
+    try { await API.tournaments.join(tid); showSuccess('تم الانضمام بنجاح!'); load(); }
+    catch (e) { showError(e.message); }
+  }
+}
+
+function closeJoinModal() {
+  var el = document.getElementById('joinModalOverlay');
+  if (el) el.remove();
+}
+
+async function submitApplication() {
+  var qs = await API.tournaments.questions(tid);
+  var questions = qs.data || [];
+  var answers = [];
+  for (var q of questions) {
+    var input = document.getElementById('joinAns_' + q.id);
+    var val = input ? input.value.trim() : '';
+    if (!val) { showError('يرجى الإجابة على جميع الأسئلة'); return; }
+    answers.push({ question_id: q.id, answer: val });
+  }
+  try {
+    await API.tournaments.join(tid, { answers: answers });
+    closeJoinModal();
+    showSuccess('تم إرسال طلب الانضمام! في انتظار موافقة صاحب البطولة.');
+    load();
+  } catch (e) { showError(e.message); }
+}
+
+async function addQuestion() {
+  var input = document.getElementById('newQInput');
+  var q = input.value.trim();
+  if (!q) return;
+  try { await API.tournaments.addQuestion(tid, q); input.value = ''; load(); } catch (e) { showError(e.message); }
+}
+
+async function deleteQuestion(qid) {
+  if (!(await confirmModal('حذف هذا الشرط؟'))) return;
+  try { await API.tournaments.deleteQuestion(tid, qid); load(); } catch (e) { showError(e.message); }
+}
+
+async function loadApplications() {
+  var el = document.getElementById('applicationsArea');
+  if (!el) return;
+  try {
+    var r = await API.tournaments.applications(tid);
+    var apps = r.data || [];
+    if (apps.length === 0) {
+      el.innerHTML = '<div style="color:var(--text4);font-size:12px;padding:8px 0;">لا توجد طلبات بعد</div>';
+      return;
+    }
+    var statusMap = { pending: 'قيد المراجعة', accepted: 'مقبول', rejected: 'مرفوض' };
+    var statusColor = { pending: 'var(--gold)', accepted: 'var(--green)', rejected: 'var(--red)' };
+    el.innerHTML = apps.map(function(a){
+      var badgeColor = statusColor[a.status] || 'var(--text4)';
+      var statusBadge = '<span class="badge" style="background:' + badgeColor + ';color:#fff;font-size:10px;">' + (statusMap[a.status] || a.status) + '</span>';
+      var actions = '';
+      if (a.status === 'pending') {
+        actions = '<div style="display:flex;gap:6px;margin-top:6px;"><button class="btn btn-sm btn-green" onclick="acceptApplication(' + a.user_id + ')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="12" height="12"><polyline points="20 6 9 17 4 12"/></svg> قبول</button><button class="btn btn-sm btn-ghost" style="color:var(--red);" onclick="rejectApplication(' + a.user_id + ')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="12" height="12"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg> رفض</button></div>';
+      }
+      return '<div style="padding:8px 0;border-bottom:1px solid var(--glass-border);font-size:13px;"><div style="display:flex;align-items:center;gap:8px;"><span style="font-weight:700;flex:1;">' + a.username + '</span>' + statusBadge + '</div>' +
+        a.answers.map(function(ans){ return '<div style="color:var(--text3);font-size:12px;padding:2px 0;"><span style="color:var(--text2);">' + ans.question + ':</span> ' + ans.answer + '</div>'; }).join('') +
+        actions + '</div>';
+    }).join('');
+  } catch { el.innerHTML = '<div style="color:var(--text4);font-size:12px;padding:8px 0;">خطأ في التحميل</div>'; }
+}
+
+async function acceptApplication(uid) {
+  if (!(await confirmModal('قبول هذا المتقدم؟'))) return;
+  try {
+    await API.tournaments.acceptApplication(tid, uid);
+    showSuccess('تم قبول الطلب!');
+    load();
+  } catch (e) { showError(e.message); }
+}
+
+async function rejectApplication(uid) {
+  if (!(await confirmModal('رفض هذا المتقدم؟'))) return;
+  try {
+    await API.tournaments.rejectApplication(tid, uid);
+    showSuccess('تم رفض الطلب');
+    load();
+  } catch (e) { showError(e.message); }
+}
+
+async function loadBans() {
+  var el = document.getElementById('bansArea');
+  if (!el) return;
+  try {
+    var r = await API.tournaments.bans(tid);
+    var bans = r.data || [];
+    if (bans.length === 0) {
+      el.innerHTML = '<div style="color:var(--text4);font-size:12px;padding:8px 0;">لا يوجد محظورون</div>';
+      return;
+    }
+    el.innerHTML = bans.map(function(b){
+      return '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--glass-border);font-size:13px;"><span style="flex:1;font-weight:600;">' + b.username + '</span>' +
+        (b.reason ? '<span style="color:var(--text4);font-size:11px;">' + b.reason + '</span>' : '') +
+        '<button class="btn-icon-sm" onclick="unbanUser(' + b.user_id + ')" title="فك الحظر"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg></button></div>';
+    }).join('');
+  } catch { el.innerHTML = '<div style="color:var(--text4);font-size:12px;padding:8px 0;">خطأ في التحميل</div>'; }
+}
+
+async function banUser(uid) {
+  if (!uid) return;
+  var reason = prompt('سبب الحظر (اختياري):');
+  if (reason === null) return;
+  try { await API.tournaments.ban(tid, uid, reason); showSuccess('تم الحظر'); load(); } catch (e) { showError(e.message); }
+}
+
+async function unbanUser(uid) {
+  if (!(await confirmModal('فك الحظر عن هذا المستخدم؟'))) return;
+  try { await API.tournaments.unban(tid, uid); showSuccess('تم فك الحظر'); load(); } catch (e) { showError(e.message); }
+}
+
+async function generate() {
+  if (!(await confirmModal('سيتم إنشاء شجرة البطولة وبدء المسابقة.'))) return;
+  try {
+    const res = await API.tournaments.generate(tid);
+    if (res.error) throw new Error(res.error);
+    showSuccess(res.message || 'تم البدء بنجاح');
+    showConfetti();
+    load();
+  } catch (e) { showError(e.message); }
+}
+
+async function clearBracket() {
+  if (!(await confirmModal('سيتم حذف جميع المباريات وإعادة فتح البطولة.'))) return;
+  try {
+    await API.tournaments.clear(tid);
+    load();
+  } catch (e) { showError(e.message); }
+}
+
+function copyCode() {
+  if (window._tCode) { navigator.clipboard.writeText(window._tCode); showSuccess('تم النسخ!'); }
+}
+load();
+</script>
+{% endblock %}

@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+{% block title %}خريطة التصنيفات{% endblock %}
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="/tournaments">الرئيسية</a> <span class="sep">/</span> <span>خريطة التصنيفات</span></div>
+{% endblock %}
+{% block content %}
+<div id="loading"><div class="spinner"></div></div>
+<div id="content" style="display:none;">
+  <div style="display:flex;align-items:flex-start;gap:16px;margin-bottom:24px;flex-wrap:wrap;">
+    <div style="width:52px;height:52px;border-radius:var(--radius);background:linear-gradient(135deg,var(--red-dim),var(--blue-dim));display:flex;align-items:center;justify-content:center;border:1px solid var(--glass-border);flex-shrink:0;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="var(--red)" stroke-width="1.5" width="26" height="26"><path d="M12 2L2 7l10 15L22 7 12 2z"/><path d="M2 7h20"/><path d="M12 22V7"/></svg>
+    </div>
+    <div style="flex:1;">
+      <h1 style="font-size:22px;font-weight:900;">خريطة التصنيفات</h1>
+      <p style="font-size:12px;color:var(--text4);">اربح البطولات واجمع الشارات</p>
+    </div>
+    <div id="statsBadges" style="display:flex;gap:10px;flex-wrap:wrap;"></div>
+  </div>
+  <div id="nextBadgeSection" style="display:none;margin-bottom:20px;"></div>
+  <div class="filter-bar" style="margin-bottom:16px;" id="rankTabs">
+    <button class="filter-btn active" data-filter="all">الكل</button>
+    <button class="filter-btn" data-filter="general">عام</button>
+    <button class="filter-btn" data-filter="game">حسب اللعبة</button>
+    <button class="filter-btn" data-filter="special">خاصة</button>
+    <span style="flex:1;"></span>
+    <button class="filter-btn" data-sort="closest" style="font-size:10px;">الأقرب</button>
+    <button class="filter-btn" data-sort="name" style="font-size:10px;">أبجدي</button>
+  </div>
+  <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px;" id="rankingsGrid"></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+setActiveNav('nav-rankings');
+
+var BADGE_ICONS = {
+  trophy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="26" height="26"><path d="M6 9H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h2"/><path d="M18 9h2a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-2"/><path d="M12 15v4"/><path d="M8 21h8"/><path d="M6 9h12"/><path d="M6 9c0 4 2.5 7 6 8 3.5-1 6-4 6-8"/></svg>',
+  star: '<svg viewBox="0 0 24 24" fill="currentColor" width="26" height="26"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+  crown: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="26" height="26"><path d="M2 19h20"/><path d="M2 5l5 10 5-7 5 7 5-10"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="26" height="26"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+  target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="26" height="26"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>',
+  lightning: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="26" height="26"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
+  diamond: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="26" height="26"><path d="M12 2L2 7l10 15L22 7 12 2z"/><path d="M2 7h20"/><path d="M12 22V7"/></svg>'
+};
+
+var BADGE_COLORS = {
+  trophy: {bg:'rgba(255,102,0,0.1)',border:'rgba(255,102,0,0.15)',text:'#ff6600',glow:'rgba(255,102,0,0.15)'},
+  star: {bg:'rgba(245,158,11,0.1)',border:'rgba(245,158,11,0.15)',text:'#f59e0b',glow:'rgba(245,158,11,0.15)'},
+  crown: {bg:'rgba(239,68,68,0.1)',border:'rgba(239,68,68,0.15)',text:'#ef4444',glow:'rgba(239,68,68,0.15)'},
+  shield: {bg:'rgba(59,130,246,0.1)',border:'rgba(59,130,246,0.15)',text:'#3b82f6',glow:'rgba(59,130,246,0.15)'},
+  target: {bg:'rgba(34,197,94,0.1)',border:'rgba(34,197,94,0.15)',text:'#22c55e',glow:'rgba(34,197,94,0.15)'},
+  lightning: {bg:'rgba(168,85,247,0.1)',border:'rgba(168,85,247,0.15)',text:'#a855f7',glow:'rgba(168,85,247,0.15)'},
+  diamond: {bg:'rgba(6,182,212,0.1)',border:'rgba(6,182,212,0.15)',text:'#06b6d4',glow:'rgba(6,182,212,0.15)'}
+};
+
+var BADGE_CATEGORY = {
+  trophy:'general', star:'general', crown:'general',
+  shield:'game', target:'game', lightning:'game',
+  diamond:'special'
+};
+
+var currentFilter = 'all';
+var currentSort = 'closest';
+var allBadges = [];
+
+function badgeBg(color, earned) {
+  if (earned) {
+    return color.replace(')', ',0.12)');
+  }
+  return 'var(--bg2)';
+}
+
+function badgeLabelBg(color, earned) {
+  if (earned) {
+    return 'background:' + color.replace(')', ',0.15)') + ';color:' + color + ';box-shadow:0 0 8px ' + BADGE_COLORS.trophy.glow;
+  }
+  return 'background:rgba(100,116,139,0.08);color:var(--text4)';
+}
+
+function renderBadges() {
+  var filtered = allBadges.filter(function(b) {
+    if (currentFilter === 'all') return true;
+    return (BADGE_CATEGORY[b.icon] || 'general') === currentFilter;
+  });
+  var sorted = filtered.slice().sort(function(a, b) {
+    if (currentSort === 'name') return a.name.localeCompare(b.name);
+    if (a.earned !== b.earned) return a.earned ? 1 : -1;
+    if (!a.earned) return b.progress - a.progress;
+    return b.min_wins - a.min_wins;
+  });
+  var grid = document.getElementById('rankingsGrid');
+  if (sorted.length === 0) {
+    grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1;"><p>لا توجد شارات في هذا التصنيف</p></div>';
+    return;
+  }
+  grid.innerHTML = sorted.map(function(b, i) {
+    var icon = BADGE_ICONS[b.icon] || BADGE_ICONS.trophy;
+    var c = BADGE_COLORS[b.icon] || BADGE_COLORS.trophy;
+    var has = b.earned;
+    var condText = b.game || (b.icon === 'diamond' ? 'ألعاب مختلفة' : 'البطولات');
+    var barColor = has ? c.text : (b.progress > 0 ? c.text : 'var(--text4)');
+    var bgStyle = has ? 'background:' + c.text.replace(')', ',0.12)') : 'background:var(--bg2)';
+    var lblBg = badgeLabelBg(c.text, has);
+    var anim = 'anim-fade-up';
+    var cardBorder = has ? c.border : 'var(--glass-border)';
+    var cardShadow = has ? 'box-shadow:0 0 20px ' + c.glow + ',inset 0 0 40px ' + c.bg : '';
+    var iconShadow = has ? 'box-shadow:0 0 16px ' + c.glow : '';
+    var iconBg = has ? c.text.replace(')', ',0.12)') : 'var(--bg2)';
+    var nameColor = has ? c.text : 'var(--text)';
+    var countColor = has ? c.text : 'var(--text3)';
+    var statusText = has ? '\u2713 اكتملت' : '\uD83D\uDD12 ' + b.progress + '%';
+    var statusStyle = has ? 'background:' + c.text.replace(')', ',0.15)') + ';color:' + c.text + ';box-shadow:0 0 8px ' + c.glow : 'background:rgba(100,116,139,0.08);color:var(--text4)';
+    return '<div class="rank-card ' + anim + ' ' + (has ? 'earned' : 'locked') + '" style="animation-delay:' + (i * 0.06) + 's;border:1px solid ' + cardBorder + ';border-radius:var(--radius);padding:20px;transition:all 0.3s;display:flex;flex-direction:column;gap:8px;' + cardShadow + '">' +
+      '<div style="display:flex;align-items:center;gap:12px;">' +
+        '<div style="width:50px;height:50px;border-radius:var(--radius-sm);display:flex;align-items:center;justify-content:center;color:' + c.text + ';background:' + iconBg + ';' + iconShadow + '">' + icon + '</div>' +
+        '<div style="flex:1;min-width:0;">' +
+          '<div style="font-size:15px;font-weight:800;color:' + nameColor + ';">' + b.name + '</div>' +
+          '<div style="font-size:11px;color:var(--text3);margin-top:2px;">' + b.description + '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div style="display:flex;align-items:center;gap:8px;margin-top:2px;">' +
+        '<div style="flex:1;height:6px;border-radius:4px;background:var(--glass-border);overflow:hidden;">' +
+          '<div style="height:100%;width:' + b.progress + '%;border-radius:4px;background:linear-gradient(90deg,' + barColor + ',' + barColor.replace(')', ',0.5)') + ');box-shadow:0 0 8px ' + c.glow + ';transition:width 0.8s cubic-bezier(0.4,0,0.2,1);"></div>' +
+        '</div>' +
+        '<span style="font-size:11px;font-weight:800;color:' + countColor + ';min-width:48px;text-align:left;direction:ltr;">' + b.current + '/' + b.min_wins + '</span>' +
+      '</div>' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;margin-top:2px;">' +
+        '<span style="font-size:10px;color:var(--text4);font-weight:600;">' + condText + '</span>' +
+        '<span style="font-size:10px;padding:3px 10px;border-radius:var(--radius-sm);font-weight:700;' + statusStyle + ';">' + statusText + '</span>' +
+      '</div>' +
+    '</div>';
+  }).join('');
+}
+
+async function load() {
+  try {
+    var res = currentUser ? await API.get('/api/badges/progress') : await API.get('/api/badges');
+    document.getElementById('loading').style.display = 'none';
+    document.getElementById('content').style.display = 'block';
+    allBadges = (res.data || []).map(function(b) {
+      if (currentUser && res.total_wins !== undefined) return b;
+      return {id: b.id, name: b.name, description: b.description, icon: b.icon, game: b.game, min_wins: b.min_wins, current: 0, progress: 0, earned: false, remaining: b.min_wins};
+    });
+    if (!currentUser) {
+      allBadges.sort(function(a, b) { return a.min_wins - b.min_wins; });
+    }
+    var statsHtml = '';
+    if (currentUser) {
+      var earnedCount = allBadges.filter(function(b) { return b.earned; }).length;
+      var nextBadge = allBadges.filter(function(b) { return !b.earned; })[0];
+      statsHtml += '<div class="stat-badge" style="border:1px solid var(--red-dim);background:var(--red-dim);color:var(--red);"><span style="font-weight:800;font-size:15px;">' + earnedCount + '</span>/' + allBadges.length + ' شارات</div>' +
+        '<div class="stat-badge"><span style="font-weight:800;font-size:15px;color:var(--green);">' + res.total_wins + '</span> فوز</div>' +
+        '<div class="stat-badge"><span style="font-weight:800;font-size:15px;color:var(--blue);">' + res.games_played + '</span> ألعاب</div>';
+      if (nextBadge) {
+        var nc = BADGE_COLORS[nextBadge.icon] || BADGE_COLORS.trophy;
+        var nicon = BADGE_ICONS[nextBadge.icon] || BADGE_ICONS.trophy;
+        var remaining = nextBadge.remaining;
+        var gradBg = 'linear-gradient(135deg,' + nc.text.replace(')', ',0.05)') + ',' + nc.text.replace(')', ',0.02)') + ')';
+        var nxIconBg = nc.text.replace(')', ',0.12)');
+        document.getElementById('nextBadgeSection').style.display = 'block';
+        document.getElementById('nextBadgeSection').innerHTML =
+          '<div style="display:flex;align-items:center;gap:12px;padding:16px 20px;border-radius:calc(var(--radius)+4px);background:' + gradBg + ';border:1px solid ' + nc.border + ';box-shadow:0 0 30px ' + nc.glow + ',inset 0 0 60px ' + nc.bg + ';">' +
+            '<div style="width:44px;height:44px;border-radius:var(--radius-sm);display:flex;align-items:center;justify-content:center;color:' + nc.text + ';background:' + nxIconBg + ';box-shadow:0 0 12px ' + nc.glow + ';">' + nicon + '</div>' +
+            '<div style="flex:1;">' +
+              '<div style="font-size:11px;color:var(--text4);font-weight:700;margin-bottom:2px;">الشارة التالية</div>' +
+              '<div style="font-size:15px;font-weight:800;color:' + nc.text + ';">' + nextBadge.name + '</div>' +
+              '<div style="font-size:11px;color:var(--text3);">تبقى ' + (nextBadge.icon === 'diamond' ? remaining + ' ألعاب مختلفة' : remaining + ' فوز') + ' — ' + nextBadge.description + '</div>' +
+            '</div>' +
+            '<div style="text-align:center;">' +
+              '<div style="font-size:22px;font-weight:900;color:' + nc.text + ';">' + nextBadge.progress + '%</div>' +
+              '<div style="font-size:10px;color:var(--text4);">اكتمل</div>' +
+            '</div>' +
+          '</div>';
+      }
+    } else {
+      statsHtml += '<div class="stat-badge">سجل الدخول لترى تقدمك</div>';
+    }
+    document.getElementById('statsBadges').innerHTML = statsHtml;
+    if (allBadges.length === 0) {
+      document.getElementById('rankingsGrid').innerHTML = '<div class="empty-state" style="grid-column:1/-1;"><p>لا توجد شارات بعد</p></div>';
+      return;
+    }
+    renderBadges();
+  } catch (e) {
+    document.getElementById('loading').innerHTML = '<div class="empty-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="36" height="36"><circle cx="12" cy="12" r="10"/><path d="M15 9l-6 6"/><path d="M9 9l6 6"/></svg><p>خطأ في تحميل التصنيفات</p></div>';
+  }
+}
+
+document.getElementById('rankTabs').addEventListener('click', function(e) {
+  var btn = e.target.closest('.filter-btn');
+  if (!btn) return;
+  var filter = btn.dataset.filter;
+  var sort = btn.dataset.sort;
+  if (filter) {
+    document.querySelectorAll('#rankTabs .filter-btn[data-filter]').forEach(function(b) { b.classList.remove('active'); });
+    btn.classList.add('active');
+    currentFilter = filter;
+  }
+  if (sort) {
+    document.querySelectorAll('#rankTabs .filter-btn[data-sort]').forEach(function(b) { b.classList.remove('active'); });
+    btn.classList.add('active');
+    currentSort = sort;
+  }
+  renderBadges();
+});
+
+load();
+</script>
+{% endblock %}

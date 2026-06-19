@@ -1,0 +1,238 @@
+{% extends "base.html" %}
+{% block title %}الدردشة{% endblock %}
+{% block header %}الدردشة{% endblock %}
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="/tournaments">الرئيسية</a> <span class="sep">/</span> <span>الدردشة</span></div>
+{% endblock %}
+{% block content %}
+<div class="chat-layout">
+  <div class="chat-sidebar">
+    <div class="chat-sidebar-header">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      <span>المحادثات</span>
+    </div>
+    <div class="conv-list" id="convList">
+      <div class="conv-loading"><div class="spinner"></div></div>
+    </div>
+  </div>
+  <div class="chat-main">
+    <div class="chat-main-header" id="chatHeader">
+      <div class="chat-header-info">
+        <div class="chat-header-avatar" id="chAvatar">#</div>
+        <div>
+          <div class="chat-header-name" id="chName">الدردشة العامة</div>
+          <div class="chat-header-status" id="chStatus">انقر لبدء المحادثة</div>
+        </div>
+      </div>
+      <div class="chat-header-actions" id="chActions" style="display:none;">
+        <button class="btn-icon-sm" onclick="toggleMembers()" title="الأعضاء">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="chat-messages" id="chatMessages">
+      <div class="chat-welcome">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="48" height="48"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <p>اختر محادثة للبدء</p>
+      </div>
+    </div>
+    <div class="chat-input-area" id="chatInputArea" style="display:none;">
+      <input type="text" class="form-input" id="msgInput" placeholder="اكتب رسالة..." autocomplete="off">
+      <button class="btn btn-purple" id="sendBtn" onclick="sendMsg()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="16" height="16"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg>
+        إرسال
+      </button>
+    </div>
+  </div>
+</div>
+<div class="modal-overlay" id="membersOverlay" style="display:none;" onclick="toggleMembers()">
+  <div class="modal" onclick="event.stopPropagation()">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
+      <h3 style="font-size:15px;font-weight:800;">الأعضاء</h3>
+      <button class="btn-icon-sm" onclick="toggleMembers()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="16" height="16"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+    </div>
+    <div id="membersList" style="max-height:300px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;"></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+setActiveNav('nav-chat');
+var activeConv = null; // { type, id, title, partner_id, tournament_id? }
+var currentTid = {{ room_id | default('null') }};
+var onlineUsers = [];
+var pingInterval = null;
+var typingTimer = null;
+
+/* ─── Online Ping ────────────────────────────────────────────────────────── */
+async function pingOnline() {
+  try { await API.users.ping(); } catch {}
+}
+async function loadOnline() {
+  try { var r = await API.users.online(); onlineUsers = r.data || []; } catch {}
+}
+
+/* ─── Conversations ──────────────────────────────────────────────────────── */
+async function loadConversations() {
+  try {
+    var r = await API.chat.conversations();
+    var convs = r.data || [];
+    var el = document.getElementById('convList');
+    if (convs.length === 0) {
+      el.innerHTML = '<div style="padding:20px;text-align:center;color:var(--text4);font-size:12px;">لا توجد محادثات</div>';
+      return;
+    }
+    el.innerHTML = convs.map(function(c){
+      var isActive = activeConv && activeConv.type === c.type && activeConv.id === c.id;
+      var icon = c.type === 'tournament' ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/></svg>' : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>';
+      var online = c.partner_id && onlineUsers.indexOf(c.partner_id) !== -1;
+      return '<div class="conv-item' + (isActive ? ' conv-active' : '') + '" onclick="openConv(\''+c.type+'\','+c.id+',\''+(c.title||'').replace(/'/g,"\\'")+'\','+(c.partner_id||'null')+')">' +
+        '<div class="conv-avatar">' + (c.title ? c.title[0].toUpperCase() : '#') + (online ? '<span class="conv-online"></span>' : '') + '</div>' +
+        '<div class="conv-info"><div class="conv-name">' + icon + ' ' + (c.title||'') + '</div>' +
+        '<div class="conv-preview">' + (c.status === 'running' ? 'جارية' : c.status === 'finished' ? 'منتهية' : '') + '</div></div></div>';
+    }).join('');
+  } catch {}
+}
+
+/* ─── Open Conversation ──────────────────────────────────────────────────── */
+function openConv(type, id, title, partnerId) {
+  activeConv = { type: type, id: id, title: title, partner_id: partnerId };
+  document.getElementById('chName').textContent = title || 'دردشة';
+  document.getElementById('chAvatar').textContent = (title || '#')[0].toUpperCase();
+  document.getElementById('chatInputArea').style.display = 'flex';
+  document.getElementById('chatMessages').className = 'chat-messages';
+  document.getElementById('chActions').style.display = type === 'tournament' ? 'flex' : 'none';
+  document.getElementById('chStatus').textContent = type === 'tournament' ? 'المجموعة' : (onlineUsers.indexOf(partnerId) !== -1 ? 'متصل الآن' : 'غير متصل');
+  loadConversations();
+  loadMessages();
+  startTypingListener();
+}
+
+/* ─── Messages ───────────────────────────────────────────────────────────── */
+async function loadMessages() {
+  if (!activeConv) return;
+  try {
+    var msgs;
+    if (activeConv.type === 'tournament')
+      msgs = await API.messages.list(activeConv.id);
+    else
+      msgs = await API.messages.list(null, activeConv.partner_id);
+    var data = msgs.data || [];
+    var el = document.getElementById('chatMessages');
+    if (data.length === 0) {
+      el.innerHTML = '<div class="chat-empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="36" height="36"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><p>لا توجد رسائل بعد</p></div>';
+      return;
+    }
+    el.innerHTML = data.map(function(m){
+      var own = currentUser && m.user_id === currentUser.id;
+      var canDel = currentUser && (currentUser.id === m.user_id || currentUser.role === 'admin');
+      return '<div class="msg ' + (own ? 'msg-own' : 'msg-other') + '" id="msg-' + m.id + '">' +
+        '<div class="msg-avatar" ' + (own ? 'style="order:1;"' : '') + '>' + (m.username||'?')[0] + '</div>' +
+        '<div class="msg-body"><div class="msg-user">' + (own ? '' : (m.username||'')) + '</div>' +
+        '<div class="msg-bubble">' + m.content + '</div>' +
+        '<div class="msg-time">' + formatTime(m.created) + '</div></div>' +
+        (canDel ? '<button class="msg-del" onclick="deleteMsg('+m.id+')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="12" height="12"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>' : '') +
+        '</div>';
+    }).join('');
+    el.scrollTop = el.scrollHeight;
+  } catch {}
+}
+
+/* ─── Send Message ───────────────────────────────────────────────────────── */
+async function sendMsg() {
+  var input = document.getElementById('msgInput');
+  var text = input.value.trim();
+  if (!text || !currentUser || !activeConv) return;
+  try {
+    var payload = { content: text };
+    if (activeConv.type === 'tournament') payload.tournament_id = activeConv.id;
+    else payload.receiver_id = activeConv.partner_id;
+    await API.messages.send(payload);
+    input.value = '';
+    loadMessages();
+  } catch (e) { showError(e.message); }
+}
+
+/* ─── Delete Message ─────────────────────────────────────────────────────── */
+async function deleteMsg(mid) {
+  try { await API.messages.delete(mid); loadMessages(); } catch (e) { showError(e.message); }
+}
+
+/* ─── Typing Indicator ───────────────────────────────────────────────────── */
+var typingTimeout = null;
+document.getElementById('msgInput').addEventListener('input', function(){
+  if (!activeConv) return;
+  clearTimeout(typingTimeout);
+  var convKey = activeConv.type === 'tournament' ? 't_' + activeConv.id : 'dm_' + activeConv.partner_id;
+  API.chat.typing({ conv_key: convKey });
+  typingTimeout = setTimeout(function(){}, 3000);
+});
+
+function startTypingListener() {
+  clearInterval(typingTimer);
+  if (!activeConv) return;
+  typingTimer = setInterval(async function(){
+    var convKey = activeConv.type === 'tournament' ? 't_' + activeConv.id : 'dm_' + activeConv.partner_id;
+    try {
+      var r = await API.chat.getTyping(convKey);
+      var typing = r.data || {};
+      var count = 0;
+      for (var uid in typing) {
+        if (parseInt(uid) !== (currentUser ? currentUser.id : -1)) count++;
+      }
+      var statusEl = document.getElementById('chStatus');
+      if (count > 0) statusEl.textContent = 'يكتب...';
+      else if (activeConv.partner_id && onlineUsers.indexOf(activeConv.partner_id) !== -1) statusEl.textContent = 'متصل الآن';
+      else statusEl.textContent = activeConv.type === 'tournament' ? 'المجموعة' : 'غير متصل';
+    } catch {}
+  }, 2000);
+}
+
+/* ─── Tournament Members ─────────────────────────────────────────────────── */
+var membersCache = [];
+async function toggleMembers() {
+  var overlay = document.getElementById('membersOverlay');
+  if (overlay.style.display === 'block') { overlay.style.display = 'none'; return; }
+  overlay.style.display = 'block';
+  if (!activeConv || activeConv.type !== 'tournament') return;
+  try {
+    var r = await API.tournaments.participants(activeConv.id);
+    var parts = r.data || [];
+    var tR = await API.tournaments.get(activeConv.id);
+    var t = tR.data || {};
+    membersCache = parts;
+    var el = document.getElementById('membersList');
+    el.innerHTML = parts.map(function(p){
+      var online = p.owner_id && onlineUsers.indexOf(p.owner_id) !== -1;
+      var isAdmin = currentUser && (currentUser.role === 'admin' || t.owner_id === currentUser.id);
+      var canMsg = currentUser && p.owner_id && p.owner_id !== currentUser.id;
+      var pName = (p.name || '?');
+      return '<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--glass-border);font-size:13px;">' +
+        '<div style="width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,var(--red),var(--blue));display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:#fff;position:relative;">' + pName[0].toUpperCase() +
+        (online ? '<span style="position:absolute;bottom:0;right:0;width:8px;height:8px;border-radius:50%;background:var(--green);border:2px solid var(--bg);"></span>' : '') +
+        '</div>' +
+        '<div style="flex:1;font-weight:600;">' + pName + '</div>' +
+        (canMsg ? '<button class="btn-icon-sm" onclick="openConv(\'dm\','+(p.owner_id||0)+',\''+pName.replace(/'/g,"\\'")+'\','+(p.owner_id||0)+');setTimeout(function(){toggleMembers();},200);" title="رسالة"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></button>' : '') +
+        (isAdmin && p.owner_id !== currentUser.id ? '<button class="btn-icon-sm" style="color:var(--red);" onclick="kickUser('+activeConv.id+','+(p.owner_id||0)+')" title="طرد"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></button>' : '') +
+        '</div>';
+    }).join('');
+  } catch {}
+}
+async function kickUser(tid, uid) {
+  if (!uid || !(await confirmModal('هل تريد طرد هذا العضو؟'))) return;
+  try { await API.kick(tid, uid); showSuccess('تم الطرد'); toggleMembers(); } catch (e) { showError(e.message); }
+}
+
+/* ─── Init ────────────────────────────────────────────────────────────────── */
+loadConversations();
+loadOnline();
+pingOnline();
+pingInterval = setInterval(function(){ pingOnline(); loadOnline(); }, 15000);
+if (currentTid) {
+  openConv('tournament', currentTid, 'غرفة #' + currentTid, null);
+}
+setInterval(function(){
+  if (activeConv) loadMessages();
+}, 4000);
+</script>
+{% endblock %}

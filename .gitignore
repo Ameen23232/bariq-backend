@@ -1,0 +1,5 @@
+.secret_key
+bariq.db
+*.pyc
+__pycache__/
+.env

@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{% block title %}شجرة البطولة{% endblock %}
+{% block header %}شجرة البطولة{% endblock %}
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="/tournaments">الرئيسية</a> <span class="sep">/</span> <a href="/tournaments/{{ tid }}">البطولة</a> <span class="sep">/</span> <span>شجرة البطولة</span></div>
+{% endblock %}
+{% block content %}
+<div id="loading"><div class="spinner"></div></div>
+<div id="content" style="display:none;"></div>
+{% endblock %}
+{% block scripts %}
+<script>
+setActiveNav('nav-home');
+const tid = {{ tid }};
+const rNames = { 1: 'دور 32', 2: 'دور 16', 3: 'دور 8', 4: 'نصف النهائي', 5: 'النهائي', 6: 'النهائي الكبير' };
+function rn(r) { return rNames[r] || ('الجولة ' + r); }
+function fmtTime(s) { if (!s) return ''; try { var d = new Date(s); return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); } catch { return ''; } }
+function fmtDate(s) { if (!s) return ''; try { return new Date(s).toLocaleDateString('ar-SA', { day:'numeric', month:'short' }); } catch { return ''; } }
+
+function renderRR(matches) {
+  var rounds = {};
+  matches.forEach(function(m){ (rounds[m.round] = rounds[m.round] || []).push(m); });
+  var roundKeys = Object.keys(rounds).sort(function(a,b){return +a-+b});
+  var teamIds = {};
+  matches.forEach(function(m){
+    teamIds[m.team1_id] = m.team1_name;
+    teamIds[m.team2_id] = m.team2_name;
+  });
+  var teams = Object.keys(teamIds).map(function(id){ return {id:+id, name:teamIds[id]}; });
+  var pts = {};
+  teams.forEach(function(t){ pts[t.id] = 0; });
+  matches.forEach(function(m){
+    if (m.status === 'done' && m.score1 != null && m.score2 != null) {
+      if (m.score1 > m.score2) pts[m.team1_id] = (pts[m.team1_id]||0) + 1;
+      else if (m.score2 > m.score1) pts[m.team2_id] = (pts[m.team2_id]||0) + 1;
+      else { pts[m.team1_id] = (pts[m.team1_id]||0) + 0.5; pts[m.team2_id] = (pts[m.team2_id]||0) + 0.5; }
+    }
+  });
+  var sorted = teams.slice().sort(function(a,b){ return (pts[b.id]||0) - (pts[a.id]||0); });
+  var html = '<div style="overflow-x:auto;"><table class="rr-table"><thead><tr><th>#</th><th>الفريق</th>';
+  roundKeys.forEach(function(r){ html += '<th>الجولة '+r+'</th>'; });
+  html += '<th>النقاط</th></tr></thead><tbody>';
+  sorted.forEach(function(t, i){
+    var isFirst = i === 0;
+    html += '<tr class="' + (isFirst ? 'rr-leader' : '') + '"><td class="rr-rank">'+(i+1)+'</td><td style="font-weight:700;text-align:right;">'+(isFirst?'<span style="display:inline-flex;align-items:center;gap:4px;"><svg viewBox="0 0 24 24" fill="currentColor" width="14" height="14" style="color:var(--gold);"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>'+t.name+'</span>':t.name)+'</td>';
+    roundKeys.forEach(function(r){
+      var m = rounds[r].find(function(x){ return x.team1_id === t.id || x.team2_id === t.id; });
+      if (m) {
+        var opp = m.team1_id === t.id ? m.team2_name : m.team1_name;
+        var s1 = m.team1_id === t.id ? m.score1 : m.score2;
+        var s2 = m.team1_id === t.id ? m.score2 : m.score1;
+        var won = m.status === 'done' && s1 != null && s2 != null && s1 > s2;
+        if (m.status === 'done') {
+          html += '<td><span class="'+(won?'rr-win':'rr-lose')+'">'+opp+'<span class="rr-score">'+(s1 != null ? s1 : '')+'-'+(s2 != null ? s2 : '')+'</span></span></td>';
+        } else {
+          html += '<td class="rr-pending"><span onclick="openScore('+m.id+')" style="cursor:pointer;">'+opp+'</span>'+(m.scheduled?'<div style="font-size:9px;color:var(--text4);margin-top:2px;">'+fmtTime(m.scheduled)+'</div>':'')+'</td>';
+        }
+      } else html += '<td>—</td>';
+    });
+    html += '<td class="rr-pts">'+(pts[t.id]||0)+'</td></tr>';
+  });
+  html += '</tbody></table></div>';
+  return html;
+}
+
+function renderBracket(matches) {
+  if (!matches.length) return '<div class="empty-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="48" height="48"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/></svg><p>لم يتم إنشاء الشجرة بعد</p></div>';
+  var rounds = {};
+  var maxRound = 0;
+  matches.forEach(function(m){
+    (rounds[m.round] = rounds[m.round] || []).push(m);
+    if (m.round > maxRound) maxRound = m.round;
+  });
+  var html = '<div class="bracket-wrap">';
+  var roundKeys = Object.keys(rounds).sort(function(a,b){return +a-+b});
+  roundKeys.forEach(function(r){
+    var isFinal = r == maxRound;
+    html += '<div class="bracket-round"><div class="bracket-round-title">'+rn(+r)+(isFinal?' <span style="color:var(--gold);">🏆</span>':'')+'</div>';
+    rounds[r].forEach(function(m){
+      var done2 = m.status === 'done', live = m.status === 'ready';
+      var t1 = m.team1_name || (m.team1_id ? '—' : '?');
+      var t2 = m.team2_name || (m.team2_id ? '—' : '?');
+      var ts = fmtTime(m.scheduled), ds = fmtDate(m.scheduled);
+      var cl = done2 ? 'done' : (live ? 'live' : '');
+      var w1 = m.winner_id === m.team1_id, w2 = m.winner_id === m.team2_id;
+      var clickable = m.team1_id && m.team2_id && !done2;
+      html += '<div class="bnode ' + cl + '" ' + (clickable ? 'onclick="openScore(' + m.id + ')" style="cursor:pointer;"' : '') + '>';
+      if (ts || ds) html += '<div class="bnode-time"><span>' + (ts ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> ' + ts : '') + '</span><span>' + (ds || '') + '</span></div>';
+      html += '<div class="bteam ' + (w1 ? 'winner' : (done2 && m.team1_id && m.team2_id ? 'loser' : '')) + '"><span class="name">' + t1 + '</span><span class="score">' + (m.score1 != null ? m.score1 : '-') + '</span></div>';
+      html += '<div class="bdivider"></div>';
+      html += '<div class="bteam ' + (w2 ? 'winner' : (done2 && m.team1_id && m.team2_id ? 'loser' : '')) + '"><span class="name">' + t2 + '</span><span class="score">' + (m.score2 != null ? m.score2 : '-') + '</span></div>';
+      html += '<div style="margin-top:6px;text-align:center;display:flex;gap:4px;justify-content:center;flex-wrap:wrap;">';
+      if (m.status === 'waiting') html += '<span class="bstatus waiting">انتظار</span>';
+      else if (m.status === 'ready') html += '<span class="bstatus ready">جاهزة</span>';
+      else if (m.status === 'done') html += '<span class="bstatus done">منتهية</span>';
+      if (w1) html += '<span class="bstatus adv">تأهل</span>';
+      else if (w2) html += '<span class="bstatus adv">تأهل</span>';
+      html += '</div></div>';
+    });
+    html += '</div>';
+  });
+  html += '</div>';
+  return html;
+}
+
+async function load() {
+  try {
+    var [tRes, mRes] = await Promise.all([API.tournaments.get(tid), API.tournaments.matches(tid)]);
+    var t = tRes.data;
+    matchesData = mRes.data || [];
+    document.getElementById('loading').style.display = 'none';
+    document.getElementById('content').style.display = 'block';
+    var tr = (t.start_time || '') + (t.end_time ? ' → ' + t.end_time : '');
+    var bracketHtml = t.format === 'round_robin' ? renderRR(matchesData) : renderBracket(matchesData);
+    document.getElementById('content').innerHTML =
+      '<a href="/tournaments/'+tid+'" class="back-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg> العودة</a>' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:16px 0 20px;flex-wrap:wrap;">' +
+      '<div><h1 style="font-size:20px;font-weight:800;margin-bottom:2px;">'+t.title+'</h1>' +
+      '<span style="font-size:12px;color:var(--text4);">'+(t.format === 'round_robin' ? 'دوري' : 'خروج المغلوب')+'</span></div>' +
+      '<span class="badge badge-'+t.status+'">'+(t.status === 'running' ? 'جارية' : t.status === 'finished' ? 'منتهية' : 'مفتوحة')+'</span></div>' +
+      (tr ? '<p style="font-size:13px;color:var(--text3);margin-bottom:16px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="12" height="12" style="display:inline;vertical-align:middle;"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> '+tr+'</p>' : '') +
+      '<div class="legend-bar"><span class="legend-item"><span class="legend-dot" style="background:var(--green);"></span> فائز</span><span class="legend-item"><span class="legend-dot" style="background:var(--red);"></span> خاسر</span><span class="legend-item"><span class="legend-dot" style="background:var(--text4);"></span> لم تلعب بعد</span></div>' +
+      '<div id="bracket-area">'+bracketHtml+'</div>';
+    reinitReveal();
+  } catch (e) {
+    document.getElementById('loading').innerHTML = '<div class="empty-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="36" height="36"><circle cx="12" cy="12" r="10"/><path d="M15 9l-6 6"/><path d="M9 9l6 6"/></svg><p>خطأ في التحميل</p></div>';
+  }
+}
+
+function openScore(mid) {
+  var m = matchesData.find(function(x){ return x.id === mid; });
+  if (!m || !m.team1_id || !m.team2_id || m.status === 'done') return;
+  currentId = mid;
+  showModal(
+    '<h3 style="display:flex;align-items:center;gap:8px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/></svg>تحديث النتيجة</h3>' +
+    '<div style="display:flex;align-items:center;gap:12px;margin:16px 0;padding:12px;background:var(--glass-bg);border-radius:8px;border:1px solid var(--glass-border);">' +
+    '<div style="flex:1;text-align:center;font-weight:700;font-size:14px;padding:6px;background:'+(m.winner_id===m.team1_id?'rgba(16,185,129,0.08)':'transparent')+';border-radius:6px;">'+(m.team1_name||'—')+'</div>' +
+    '<div style="color:var(--text3);font-size:12px;flex-shrink:0;">ضد</div>' +
+    '<div style="flex:1;text-align:center;font-weight:700;font-size:14px;padding:6px;background:'+(m.winner_id===m.team2_id?'rgba(16,185,129,0.08)':'transparent')+';border-radius:6px;">'+(m.team2_name||'—')+'</div></div>' +
+    '<div style="display:flex;align-items:center;gap:12px;margin-bottom:16px;"><input type="number" class="form-input" id="ms1" min="0" style="text-align:center;font-size:20px;font-weight:900;" placeholder="0"><span style="color:var(--text3);font-size:16px;">:</span><input type="number" class="form-input" id="ms2" min="0" style="text-align:center;font-size:20px;font-weight:900;" placeholder="0"></div>' +
+    '<p style="font-size:11px;color:var(--text4);margin-bottom:12px;">الخاسر سيتم استبعاده تلقائياً</p>' +
+    '<div style="display:flex;gap:8px;"><button class="btn btn-gold btn-full" onclick="submitScore()" id="ms-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="16" height="16"><polyline points="20 6 9 17 4 12"/></svg>حفظ</button><button class="btn btn-ghost" onclick="closeModal()">إلغاء</button></div>'
+  );
+}
+
+var matchesData = [];
+var currentId = null;
+
+async function submitScore() {
+  if (!currentId) return;
+  var s1 = parseInt(document.getElementById('ms1').value);
+  var s2 = parseInt(document.getElementById('ms2').value);
+  if (isNaN(s1) || isNaN(s2)) { showError('أدخل النتيجة'); return; }
+  if (s1 === s2) { showError('لا يمكن التعادل'); return; }
+  var btn = document.getElementById('ms-btn');
+  btn.disabled = true; btn.textContent = 'جاري...';
+  try {
+    await API.tournaments.updateMatch(tid, currentId, { score1: s1, score2: s2 });
+    closeModal();
+    load();
+  } catch (e) { showError(e.message); }
+  btn.disabled = false; btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="16" height="16"><polyline points="20 6 9 17 4 12"/></svg>حفظ';
+}
+
+load();
+</script>
+{% endblock %}
